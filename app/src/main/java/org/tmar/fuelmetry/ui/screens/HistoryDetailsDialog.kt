@@ -31,11 +31,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.json.JSONObject
 import org.tmar.fuelmetry.data.database.entity.EventEntity
+import org.tmar.fuelmetry.parser.ParseQueue
+import androidx.work.WorkInfo
 
 @Composable
 internal fun HistoryDetailsDialog(event: EventEntity, onDismiss: () -> Unit) {
     var expanded by remember(event.id) { mutableStateOf(false) }
     val context = LocalContext.current
+    val jobs by remember(context, event.id) {
+        ParseQueue.observe(context, event.id)
+    }.collectAsState(initial = null)
+    val busy = jobs?.any { !it.state.isFinished } == true
+    val failed = jobs?.firstOrNull { it.state == WorkInfo.State.FAILED }
     val photo by produceState<Result<Bitmap>?>(null, event.imageName) {
         value = withContext(Dispatchers.IO) {
             try {
@@ -63,7 +70,21 @@ internal fun HistoryDetailsDialog(event: EventEntity, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Event #${event.id}") },
+        title = {
+            Column {
+                Text("Event #${event.id}")
+                val message = when {
+                    busy -> "Parsing image…"
+                    failed?.outputData?.getBoolean("missingApiKey", false) == true ->
+                        "Add an API key in Settings and try again."
+                    failed != null && event.parsedData != null ->
+                        "Parsing failed. Previous data kept."
+                    failed != null -> "Parsing failed. Please try again."
+                    else -> null
+                }
+                if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -84,6 +105,12 @@ internal fun HistoryDetailsDialog(event: EventEntity, onDismiss: () -> Unit) {
                 if (fields.isEmpty()) Text("No parsed data available")
                 fields.forEach { Text(it) }
             }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = bitmap != null && jobs != null && !busy,
+                onClick = { ParseQueue.enqueue(context, event.id, reparse = true) }
+            ) { Text("Parse again") }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )

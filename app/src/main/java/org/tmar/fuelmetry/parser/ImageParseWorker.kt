@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,7 +33,15 @@ class ImageParseWorker(
             val event = dao.getById(eventId)
                 ?: return@withContext Result.failure()
 
+            val reparse = inputData.getBoolean("reparse", false)
+            if (!reparse && event.processingStatus == "COMPLETED") {
+                return@withContext Result.success()
+            }
+
             if (ApiKeyStorage.get(applicationContext).isNullOrBlank()) {
+                if (reparse) {
+                    return@withContext Result.failure(workDataOf("missingApiKey" to true))
+                }
                 dao.update(
                     event.copy(
                         processingStatus = "WAITING_FOR_API_KEY"
@@ -42,17 +51,13 @@ class ImageParseWorker(
                 return@withContext Result.success()
             }
 
-            if (event.processingStatus == "COMPLETED") {
-                return@withContext Result.success()
-            }
-
+            // Keep the previous result available to statistics until a replacement is ready.
+            val keepPrevious = reparse && event.parsedData != null
             try {
 
-                dao.update(
-                    event.copy(
-                        processingStatus = "PROCESSING"
-                    )
-                )
+                if (!keepPrevious) {
+                    dao.update(event.copy(processingStatus = "PROCESSING"))
+                }
 
                 val file = File(
                     applicationContext.filesDir,
@@ -64,6 +69,9 @@ class ImageParseWorker(
                     file
                 )
 
+                if (keepPrevious && parsed.data == null) {
+                    return@withContext Result.failure()
+                }
 
                 dao.update(
                     event.copy(
@@ -99,11 +107,9 @@ class ImageParseWorker(
                     e
                 )
 
-                dao.update(
-                    event.copy(
-                        processingStatus = "FAILED"
-                    )
-                )
+                if (!keepPrevious) {
+                    dao.update(event.copy(processingStatus = "FAILED"))
+                }
 
                 Result.failure()
             }

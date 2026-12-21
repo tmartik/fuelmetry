@@ -8,22 +8,28 @@ import androidx.work.workDataOf
 
 object ParseQueue {
 
+    private fun workName(eventId: Long) = "parse_event_$eventId"
+
+    fun observe(context: Context, eventId: Long) =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(eventId))
+
     fun enqueue(
         context: Context,
-        eventId: Long
+        eventId: Long,
+        reparse: Boolean = false
     ) {
 
         val request =
             OneTimeWorkRequestBuilder<ImageParseWorker>()
                 .setInputData(
-                    workDataOf("eventId" to eventId)
+                    workDataOf("eventId" to eventId, "reparse" to reparse)
                 )
                 .addTag("image_parsing")
                 .build()
 
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
-                "parse_event_$eventId",
+                workName(eventId),
                 ExistingWorkPolicy.KEEP,
                 request
             )
