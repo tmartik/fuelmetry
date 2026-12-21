@@ -1,6 +1,7 @@
 package org.tmar.fuelmetry.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -35,6 +36,13 @@ fun HistoryScreen() {
     val events by eventsFlow.collectAsState(
         initial = emptyList()
     )
+
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    selectedId?.let { id ->
+        events.firstOrNull { it.id == id }?.let { event ->
+            HistoryDetailsDialog(event) { selectedId = null }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -80,7 +88,7 @@ fun HistoryScreen() {
                     items = events,
                     key = { it.id }
                 ) { event ->
-                    HistoryEventCard(event)
+                    HistoryEventCard(event) { selectedId = event.id }
                 }
             }
         }
@@ -88,7 +96,7 @@ fun HistoryScreen() {
 }
 
 @Composable
-private fun HistoryEventCard(event: EventEntity) {
+private fun HistoryEventCard(event: EventEntity, onClick: () -> Unit) {
 
     val date = remember(event.capturedAt) {
         SimpleDateFormat(
@@ -154,6 +162,7 @@ private fun HistoryEventCard(event: EventEntity) {
     }
 
     Card(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor =
