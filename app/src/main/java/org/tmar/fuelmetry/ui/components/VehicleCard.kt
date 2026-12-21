@@ -48,7 +48,8 @@ fun VehicleCard(
 
         resolvedReadings
             .filter {
-                it.status == OdometerValidationStatus.VALID
+                it.status == OdometerValidationStatus.VALID ||
+                    it.status == OdometerValidationStatus.UNCONFIRMED
             }
             .mapNotNull {
                 it.reading
@@ -113,8 +114,15 @@ fun VehicleCard(
     val fuelTypeText =
         fuelType ?: "Fuel type not set"
 
+    // The parser can read the digits without identifying km or mi.
+    val unitlessReading = remember(latestEvent, latestStatus) {
+        if (latestStatus != OdometerValidationStatus.INVALID) return@remember null
+        runCatching { JSONObject(latestEvent?.parsedData.orEmpty()).optDouble("odometer") }
+            .getOrNull()?.takeIf { it.isFinite() && it >= 0 }
+    }
+
     val odometerText =
-        latestValidReading?.let {
+        unitlessReading?.let { numberFormat.format(it) } ?: latestValidReading?.let {
             "${numberFormat.format(it.distanceKm)} km"
         } ?: "—"
 
@@ -219,7 +227,7 @@ fun VehicleCard(
                 OdometerValidationStatus.INVALID -> {
 
                     Text(
-                        text = "Latest reading is invalid",
+                        text = if (unitlessReading != null) "Unit unknown" else "Latest reading is invalid",
                         style =
                             MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
